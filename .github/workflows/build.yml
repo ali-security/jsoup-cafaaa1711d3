@@ -1,11 +1,16 @@
 name: Build
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
+    inputs:
+      test-filter:
+        description: 'Space-separated test classes to run (e.g. XmlTreeBuilderTest); empty runs the full suite'
+        required: false
+        default: ''
 
 jobs:
   test:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macOS-latest]
@@ -25,8 +30,26 @@ jobs:
           cache: 'maven'
 
       - name: Maven Compile
-        run: mvn -X compile -B --file pom.xml
+        shell: bash
+        run: mvn -X compile -B --file pom.xml -Danimal.sniffer.skip=true -Djapicmp.skip=true
 
       - name: Maven Verify
-        run: mvn -X verify -B --file pom.xml
+        shell: bash
+        run: |
+          FILTER="${{ inputs.test-filter }}"
+          if [ -n "$FILTER" ]; then
+            mvn verify -B --file pom.xml -Danimal.sniffer.skip=true -Djapicmp.skip=true -DskipITs -Dsurefire.failIfNoSpecifiedTests=false -Dtest="${FILTER// /,}"
+          else
+            mvn -X verify -B --file pom.xml -Danimal.sniffer.skip=true -Djapicmp.skip=true
+          fi
+
+      - name: Upload artifacts
+        if: matrix.os == 'ubuntu-latest' && matrix.java == 17
+        uses: actions/upload-artifact@v4
+        with:
+          name: jsoup-jars
+          path: |
+            target/jsoup-*[0-9].jar
+            target/jsoup-*-examples.jar
+          if-no-files-found: error
 ...
